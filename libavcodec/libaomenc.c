@@ -806,6 +806,8 @@ static av_cold int aom_init(AVCodecContext *avctx,
         enccfg.rc_end_usage = AOM_CQ;
         if (!avctx->bit_rate)
             enccfg.rc_end_usage = AOM_Q;
+    } else if (avctx->bit_rate) {
+        enccfg.rc_end_usage = AOM_VBR;
     }
 
     if (avctx->bit_rate) {

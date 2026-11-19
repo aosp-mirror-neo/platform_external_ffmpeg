@@ -374,6 +374,9 @@ static void set_async_error(VTEncContext *vtctx, int err)
         info = next;
     }
 
+    if (err)
+        pthread_cond_broadcast(&vtctx->cv_sample_sent);
+
     pthread_mutex_unlock(&vtctx->lock);
 }
 
@@ -760,6 +763,7 @@ static void vtenc_output_callback(
     }
 
     if (!sample_buffer) {
+        vtenc_free_buf_node(info);
         return;
     }
 
@@ -1269,8 +1273,11 @@ static int vtenc_create_encoder(AVCodecContext   *avctx,
                                           compat_keys.kVTCompressionPropertyKey_ConstantBitRate,
                                           bit_rate_num);
             if (status == kVTPropertyNotSupportedErr) {
-                av_log(avctx, AV_LOG_ERROR, "-constant_bit_rate true is not supported by the encoder.\n");
-                return AVERROR_EXTERNAL;
+                av_log(avctx, AV_LOG_WARNING, "-constant_bit_rate true is not supported by the encoder; falling back to average bit rate.\n");
+                constant_bit_rate = false;
+                status = VTSessionSetProperty(vtctx->session,
+                                              kVTCompressionPropertyKey_AverageBitRate,
+                                              bit_rate_num);
             }
         } else {
             status = VTSessionSetProperty(vtctx->session,
@@ -1296,7 +1303,7 @@ static int vtenc_create_encoder(AVCodecContext   *avctx,
     }
 
     if ((vtctx->codec_id == AV_CODEC_ID_H264 || vtctx->codec_id == AV_CODEC_ID_HEVC)
-            && max_rate > 0) {
+            && max_rate > 0 && !constant_bit_rate) {
         bytes_per_second_value = max_rate >> 3;
         bytes_per_second = CFNumberCreate(kCFAllocatorDefault,
                                           kCFNumberSInt64Type,
@@ -1800,6 +1807,8 @@ static av_cold int vtenc_init(AVCodecContext *avctx)
         CFRelease(has_b_frames_cfbool);
     }
     avctx->has_b_frames = vtctx->has_b_frames;
+    if (!vtctx->has_b_frames)
+        vtctx->dts_delta = 0;
 
     return 0;
 }
@@ -2557,6 +2566,18 @@ static av_cold int vtenc_frame(
         }
 
         vtctx->frame_ct_in++;
+
+        if (!vtctx->has_b_frames) {
+            CMTime complete_pts = (frame->pts != AV_NOPTS_VALUE)
+                ? CMTimeMake(frame->pts * avctx->time_base.num, avctx->time_base.den)
+                : kCMTimeIndefinite;
+            status = VTCompressionSessionCompleteFrames(vtctx->session, complete_pts);
+            if (status) {
+                av_log(avctx, AV_LOG_ERROR, "Error completing non-B-frame: %d\n", status);
+                status = AVERROR_EXTERNAL;
+                goto end_nopkt;
+            }
+        }
     } else if(!vtctx->flushing) {
         vtctx->flushing = true;
 

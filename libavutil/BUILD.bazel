@@ -159,7 +159,9 @@ cc_library(
         "xtea.c",
     ] + select({
         "//:linux_x86_64": [
+            "hwcontext_cuda.c",
             "hwcontext_drm.c",
+            "hwcontext_vaapi.c",
             "x86/aes_init.c",
             "x86/cpu.c",
             "x86/fixed_dsp_init.c",
@@ -170,6 +172,7 @@ cc_library(
             ":avutil_asm_clean",
         ],
         "//:windows_x86_64": [
+            "hwcontext_cuda.c",
             "hwcontext_d3d11va.c",
             "hwcontext_d3d12va.c",
             "hwcontext_dxva2.c",
@@ -193,6 +196,7 @@ cc_library(
             "aarch64/tx_float_init.c",
             "aarch64/tx_float_neon.S",
             "hwcontext_drm.c",
+            "hwcontext_vaapi.c",
         ],
         "//:windows_aarch64": [
             "aarch64/asm.S",
@@ -443,10 +447,12 @@ cc_library(
         ],
         "//:linux_x86_64": [
             "-pthread",
+            "-ldl",
             "-Wl,-Bsymbolic",
         ],
         "//:linux_aarch64": [
             "-pthread",
+            "-ldl",
             "-Wl,-Bsymbolic",
         ],
         "//conditions:default": [],
@@ -496,8 +502,19 @@ cc_library(
         "@vulkan-headers//:vulkan_headers",
         "@zlib",
     ] + select({
-        "//:windows_x86_64": [],
+        "//:windows_x86_64": [
+            "//:ffnvcodec_headers",
+        ],
         "//:windows_aarch64": [],
+        "//:linux_x86_64": [
+            "//:ffnvcodec_headers",
+            "//:libva_shim",
+            "@libdrm//:drm",
+        ],
+        "//:linux_aarch64": [
+            "//:libva_shim",
+            "@libdrm//:drm",
+        ],
         "//conditions:default": [
             "@libdrm//:drm",
         ],
