@@ -77,6 +77,7 @@ static int8_t vaapi_av1_get_bit_depth_idx(AVCodecContext *avctx)
 static av_cold int vaapi_av1_decode_init(AVCodecContext *avctx)
 {
     VAAPIAV1DecContext *ctx = avctx->internal->hwaccel_priv_data;
+    int err;
 
     ctx->tmp_frame = av_frame_alloc();
     if (!ctx->tmp_frame)
@@ -84,12 +85,24 @@ static av_cold int vaapi_av1_decode_init(AVCodecContext *avctx)
 
     for (int i = 0; i < FF_ARRAY_ELEMS(ctx->ref_tab); i++) {
         ctx->ref_tab[i].frame = av_frame_alloc();
-        if (!ctx->ref_tab[i].frame)
-            return AVERROR(ENOMEM);
+        if (!ctx->ref_tab[i].frame) {
+            err = AVERROR(ENOMEM);
+            goto fail;
+        }
         ctx->ref_tab[i].valid = 0;
     }
 
-    return ff_vaapi_decode_init(avctx);
+    err = ff_vaapi_decode_init(avctx);
+    if (err < 0)
+        goto fail;
+
+    return 0;
+
+fail:
+    av_frame_free(&ctx->tmp_frame);
+    for (int i = 0; i < FF_ARRAY_ELEMS(ctx->ref_tab); i++)
+        av_frame_free(&ctx->ref_tab[i].frame);
+    return err;
 }
 
 static av_cold int vaapi_av1_decode_uninit(AVCodecContext *avctx)
