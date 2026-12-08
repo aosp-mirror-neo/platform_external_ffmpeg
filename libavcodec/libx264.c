@@ -397,7 +397,11 @@ static int setup_roi(AVCodecContext *ctx, x264_picture_t *pic,
 
     int mbx = (frame->width + MB_SIZE - 1) / MB_SIZE;
     int mby = (frame->height + MB_SIZE - 1) / MB_SIZE;
+#if X264_BUILD >= 153
     int qp_range = 51 + 6 * (x4->params.i_bitdepth - 8);
+#else
+    int qp_range = 51 + 6 * (X264_BIT_DEPTH - 8);
+#endif
     int nb_rois;
     const AVRegionOfInterest *roi;
     uint32_t roi_size;
@@ -482,7 +486,11 @@ static int setup_frame(AVCodecContext *ctx, const AVFrame *frame,
 
     x264_picture_init(pic);
     pic->img.i_csp   = x4->params.i_csp;
+#if X264_BUILD >= 153
     if (x4->params.i_bitdepth > 8)
+#else
+    if (X264_BIT_DEPTH > 8)
+#endif
         pic->img.i_csp |= X264_CSP_HIGH_DEPTH;
     pic->img.i_plane = av_pix_fmt_count_planes(ctx->pix_fmt);
 
@@ -985,7 +993,7 @@ static int set_extradata(AVCodecContext *avctx)
         return AVERROR(EINVAL);\
     }
 
-#if CONFIG_LIBX264_HDR10
+#if CONFIG_LIBX264_HDR10 && X264_BUILD >= 163
 static void handle_mdcv(x264_param_t *params,
                         const AVMasteringDisplayMetadata *mdcv)
 {
@@ -1035,7 +1043,7 @@ static void handle_mdcv(x264_param_t *params,
 
 static void handle_side_data(AVCodecContext *avctx, x264_param_t *params)
 {
-#if CONFIG_LIBX264_HDR10
+#if CONFIG_LIBX264_HDR10 && X264_BUILD >= 163
     const AVFrameSideData *cll_sd =
         av_frame_side_data_get(avctx->decoded_side_data,
             avctx->nb_decoded_side_data, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
@@ -1102,7 +1110,20 @@ static av_cold int X264_init(AVCodecContext *avctx)
     x4->params.p_log_private        = avctx;
     x4->params.i_log_level          = X264_LOG_DEBUG;
     x4->params.i_csp                = convert_pix_fmt(avctx->pix_fmt);
+#if X264_BUILD >= 153
     x4->params.i_bitdepth           = av_pix_fmt_desc_get(avctx->pix_fmt)->comp[0].depth;
+#else
+    {
+        const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(avctx->pix_fmt);
+        if (!desc || desc->comp[0].depth != X264_BIT_DEPTH) {
+            const char *fmt_name = av_get_pix_fmt_name(avctx->pix_fmt);
+            av_log(avctx, AV_LOG_ERROR,
+                   "x264 built for %d-bit depth does not support pixel format %s\n",
+                   X264_BIT_DEPTH, fmt_name ? fmt_name : "unknown");
+            return AVERROR(EINVAL);
+        }
+    }
+#endif
 
     PARSE_X264_OPT("weightp", wpredp);
 
@@ -1625,7 +1646,19 @@ const FFCodec ff_libx264_encoder = {
     .flush            = X264_flush,
     .close            = X264_close,
     .defaults         = x264_defaults,
+#if X264_BUILD < 153
+#if X264_BIT_DEPTH == 8
+    CODEC_PIXFMTS_ARRAY(pix_fmts_8bit),
+#elif X264_BIT_DEPTH == 9
+    CODEC_PIXFMTS_ARRAY(pix_fmts_9bit),
+#elif X264_BIT_DEPTH == 10
+    CODEC_PIXFMTS_ARRAY(pix_fmts_10bit),
+#else
     CODEC_PIXFMTS_ARRAY(pix_fmts_all),
+#endif
+#else
+    CODEC_PIXFMTS_ARRAY(pix_fmts_all),
+#endif
     .color_ranges     = AVCOL_RANGE_MPEG | AVCOL_RANGE_JPEG,
     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP | FF_CODEC_CAP_AUTO_THREADS
 #if X264_BUILD < 158

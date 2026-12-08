@@ -196,8 +196,49 @@ cc_library(
             "//conditions:default": [],
         },
     ),
-    hdrs = glob(["compat/**/*.h"]),
+    hdrs = glob(
+        ["compat/**/*.h"],
+        exclude = [
+            "compat/ffnvcodec/**",
+            "compat/libva/**",
+        ],
+    ),
     includes = ["compat"],
+)
+
+# Vendored MIT-licensed VA-API headers (libva 2.23.0), see
+# compat/libva/README.md. Header-only: nothing links against libva.
+cc_library(
+    name = "libva_headers",
+    hdrs = glob(["compat/libva/include/va/*.h"]),
+    includes = ["compat/libva/include"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# Resolves the va* entry points FFmpeg uses through dlopen("libva.so.2") /
+# dlopen("libva-drm.so.2") at runtime so the emulator does not require libva
+# to be installed. Missing libraries make av_hwdevice_ctx_create(VAAPI) fail
+# cleanly instead of preventing the process from starting.
+cc_library(
+    name = "libva_shim",
+    srcs = ["compat/libva/va_shim.c"],
+    copts = ["-Wall"],
+    linkopts = [
+        "-ldl",
+        "-pthread",
+    ],
+    linkstatic = True,
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":libva_headers"],
+)
+
+# Vendored MIT-licensed NVIDIA CUDA/NVDEC dynamic-loader headers
+# (nv-codec-headers n12.1.14.0), see compat/ffnvcodec/README.md. FFmpeg
+# dlopen()s libcuda/libnvcuvid (nvcuda.dll/nvcuvid.dll) at runtime.
+cc_library(
+    name = "ffnvcodec_headers",
+    hdrs = glob(["compat/ffnvcodec/include/ffnvcodec/*.h"]),
+    includes = ["compat/ffnvcodec/include"],
 )
 
 cc_library(
@@ -229,6 +270,7 @@ cc_library(
         "//libavutil:fifo.h",
         "//libavutil:file.h",
         "//libavutil:frame.h",
+        "//libavutil:hwcontext.h",
         "//libavutil:imgutils.h",
         "//libavutil:intfloat.h",
         "//libavutil:intmath.h",
@@ -1445,8 +1487,10 @@ test_suite(
         "//libavcodec:cabac_test",
         "//libavcodec:celp_math_test",
         "//libavcodec:codec_desc_test",
+        "//libavcodec:decoder_availability_test",
         "//libavcodec:golomb_test",
         "//libavcodec:htmlsubtitles_test",
+        "//libavcodec:hwaccel_availability_test",
         "//libavcodec:jpeg2000dwt_test",
         "//libavcodec:mathops_test",
         "//libavcodec:rangecoder_test",
